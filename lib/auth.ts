@@ -61,3 +61,14 @@ export function checkAdminCredentials(email: string, password: string) {
   const passwordOk = safeEqual(password, adminPassword)
   return emailOk && passwordOk
 }
+
+// The view-only auditor (lib/bridal/auditor.ts). The username is not
+// case-sensitive; the password is. Off unless both are set.
+export function checkAuditorCredentials(username: string, password: string) {
+  const user = process.env.AUDITOR_USERNAME
+  const pass = process.env.AUDITOR_PASSWORD
+  if (!user || !pass) return false
+  const userOk = safeEqual(username.trim().toLowerCase(), user.trim().toLowerCase())
+  const passOk = safeEqual(password, pass)
+  return userOk && passOk
+}

@@ -1,13 +1,13 @@
 "use server"
 
-import { finishSetup, superAdminEmails } from "@/lib/server/admins"
+import { finishSetup, superAdminEmails, type AdminRole } from "@/lib/server/admins"
 import { appUrl, ipKey } from "@/lib/server/app-url"
 import { UserError } from "@/lib/server/errors"
 import { layout, sendMail } from "@/lib/server/mailer"
 import { isLocked, pause, recordFailure } from "@/lib/server/rate-limit"
 
 export type SetupResult =
-  | { ok: true; role: "super_admin" | "admin" | "manager"; approved: boolean; recoveryCodes: string[] }
+  | { ok: true; role: AdminRole; approved: boolean; recoveryCodes: string[] }
   | { ok: false; error: string }
 
 // The first code from the app finishes setup. The super admin is shown

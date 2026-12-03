@@ -56,6 +56,8 @@ function ManagerEntries({ initialHireId }: { initialHireId?: string }) {
 
 function Finance({ initialHireId }: { initialHireId?: string }) {
   const { bookings, ledger, indirect } = useBridal()
+  // Auditors see everything here but can't add or remove anything.
+  const auditor = useAdminMe()?.role === "auditor"
   const linked = bookings.find((b) => b.id === initialHireId)
   // Opening from a hire shows the month that hire falls in.
   const [[from, to], setRange] = React.useState(() =>
@@ -151,15 +153,18 @@ function Finance({ initialHireId }: { initialHireId?: string }) {
         ))}
       </dl>
 
-      <div ref={formRef} className="scroll-mt-4">
-        <EntryForm hireId={hireId} onHireChange={setHireId} onAdded={(b) => setOpen(b)} />
-      </div>
+      {!auditor && (
+        <div ref={formRef} className="scroll-mt-4">
+          <EntryForm hireId={hireId} onHireChange={setHireId} onAdded={(b) => setOpen(b)} />
+        </div>
+      )}
 
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Hires</CardTitle>
           <CardDescription>
-            Each hire&apos;s number is its invoice number. Open a hire to see and remove its entries.
+            Each hire&apos;s number is its invoice number.{" "}
+            {auditor ? "Open a hire to see its entries and receipts (view only)." : "Open a hire to see and remove its entries."}
           </CardDescription>
           <CardAction>
             <InputGroup className="w-64 max-w-full">
@@ -254,6 +259,7 @@ function HireRows({
   onToggle: () => void
   onAdd: () => void
 }) {
+  const auditor = useAdminMe()?.role === "auditor"
   const partnerCars = b.cars.filter((c) => c.ownerCost)
   const entries = m.entries.slice().sort((x, y) => x.date.localeCompare(y.date) || x.createdAt.localeCompare(y.createdAt))
 
@@ -283,10 +289,12 @@ function HireRows({
                 <span className="text-muted-foreground">
                   {b.type} · {carNames(b)}
                 </span>
-                <Button size="sm" onClick={onAdd}>
-                  <PlusCircleIcon data-icon="inline-start" />
-                  Add income / expense
-                </Button>
+                {!auditor && (
+                  <Button size="sm" onClick={onAdd}>
+                    <PlusCircleIcon data-icon="inline-start" />
+                    Add income / expense
+                  </Button>
+                )}
               </div>
               {entries.length === 0 && partnerCars.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No extra income or expenses on this hire yet.</p>
@@ -317,6 +325,7 @@ function HireRows({
 
 function EntryItem({ entry: e }: { entry: LedgerEntry }) {
   const income = e.kind === "income"
+  const auditor = useAdminMe()?.role === "auditor"
   const { files } = useBridal()
   const receipts = files.filter((f) => f.ownerType === "ledger" && f.ownerId === e.id).length
   return (
@@ -328,41 +337,46 @@ function EntryItem({ entry: e }: { entry: LedgerEntry }) {
       <span className="ml-auto font-medium tabular-nums">
         {income ? "+" : "−"} {rs(e.amount)}
       </span>
-      <FilesDialog
-        ownerType="ledger"
-        ownerId={e.id}
-        title={`Receipt · ${e.category} ${rs(e.amount)}`}
-        description="Attach a photo or PDF of the receipt."
-        trigger={
-          <Button
-            size="sm"
-            variant="ghost"
-            className={cn("h-7 gap-1 px-2", receipts ? "text-primary" : "text-muted-foreground")}
-            aria-label={receipts ? `${receipts} receipt(s)` : "Attach receipt"}
-          >
-            <PaperclipIcon className="size-4" />
-            {receipts ? receipts : ""}
-          </Button>
-        }
-      />
-      <ConfirmAction
-        trigger={
-          <Button size="icon-sm" variant="ghost" aria-label={`Remove ${e.category}`}>
-            <Trash2Icon />
-          </Button>
-        }
-        title="Remove this entry?"
-        description={`${income ? "Income" : "Expense"} · ${e.category} · ${rs(e.amount)}`}
-        confirmLabel="Remove"
-        onConfirm={async () => {
-          try {
-            await removeLedgerEntry(e.id)
-            toast.success("Entry removed")
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : "Could not remove. Try again.")
+      {/* Auditors: open existing receipts only (FilesDialog is view-only for them). */}
+      {(!auditor || receipts > 0) && (
+        <FilesDialog
+          ownerType="ledger"
+          ownerId={e.id}
+          title={`Receipt · ${e.category} ${rs(e.amount)}`}
+          description={auditor ? undefined : "Attach a photo or PDF of the receipt."}
+          trigger={
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-7 gap-1 px-2", receipts ? "text-primary" : "text-muted-foreground")}
+              aria-label={receipts ? `${receipts} receipt(s)` : "Attach receipt"}
+            >
+              <PaperclipIcon className="size-4" />
+              {receipts ? receipts : ""}
+            </Button>
           }
-        }}
-      />
+        />
+      )}
+      {!auditor && (
+        <ConfirmAction
+          trigger={
+            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${e.category}`}>
+              <Trash2Icon />
+            </Button>
+          }
+          title="Remove this entry?"
+          description={`${income ? "Income" : "Expense"} · ${e.category} · ${rs(e.amount)}`}
+          confirmLabel="Remove"
+          onConfirm={async () => {
+            try {
+              await removeLedgerEntry(e.id)
+              toast.success("Entry removed")
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Could not remove. Try again.")
+            }
+          }}
+        />
+      )}
     </li>
   )
 }

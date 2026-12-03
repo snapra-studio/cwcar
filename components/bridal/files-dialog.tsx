@@ -4,6 +4,7 @@ import * as React from "react"
 import { ExternalLinkIcon, FileSpreadsheetIcon, FileTextIcon, PaperclipIcon, Trash2Icon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 
+import { useAdminMe } from "@/components/bridal/admin-me"
 import { ConfirmAction } from "@/components/bridal/confirm-action"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -100,6 +101,8 @@ export function FilesDialog({
   const { files } = useBridal()
   const mine = files.filter((f) => f.ownerType === ownerType && f.ownerId === ownerId)
   const [open, setOpen] = React.useState(false)
+  // Auditors can open files, never add or delete them (the server refuses too).
+  const readOnly = useAdminMe()?.role === "auditor"
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -116,14 +119,14 @@ export function FilesDialog({
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
-        <FileList files={mine} />
-        <UploadForm key={open ? "open" : "closed"} ownerType={ownerType} ownerId={ownerId} />
+        <FileList files={mine} readOnly={readOnly} />
+        {!readOnly && <UploadForm key={open ? "open" : "closed"} ownerType={ownerType} ownerId={ownerId} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function FileList({ files }: { files: FileMeta[] }) {
+function FileList({ files, readOnly = false }: { files: FileMeta[]; readOnly?: boolean }) {
   if (!files.length) {
     return <p className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">No files yet.</p>
   }
@@ -149,24 +152,26 @@ function FileList({ files }: { files: FileMeta[] }) {
               <ExternalLinkIcon />
             </a>
           </Button>
-          <ConfirmAction
-            trigger={
-              <Button size="icon-sm" variant="ghost" aria-label={`Delete ${f.fileName}`}>
-                <Trash2Icon />
-              </Button>
-            }
-            title="Delete this file?"
-            description={`${f.docType} · ${f.fileName}. It's removed from storage and can't be recovered.`}
-            confirmLabel="Delete file"
-            onConfirm={async () => {
-              try {
-                await deleteDocument(f.id)
-                toast.success("File deleted")
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not delete. Try again.")
+          {!readOnly && (
+            <ConfirmAction
+              trigger={
+                <Button size="icon-sm" variant="ghost" aria-label={`Delete ${f.fileName}`}>
+                  <Trash2Icon />
+                </Button>
               }
-            }}
-          />
+              title="Delete this file?"
+              description={`${f.docType} · ${f.fileName}. It's removed from storage and can't be recovered.`}
+              confirmLabel="Delete file"
+              onConfirm={async () => {
+                try {
+                  await deleteDocument(f.id)
+                  toast.success("File deleted")
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not delete. Try again.")
+                }
+              }}
+            />
+          )}
         </li>
       ))}
     </ul>

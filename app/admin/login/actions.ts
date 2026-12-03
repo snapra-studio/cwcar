@@ -4,8 +4,8 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 
 import { SESSION_COOKIE } from "@/lib/auth"
-import { MANAGER_HOME, managerMayOpen } from "@/lib/bridal/manager"
-import { startSuperAdminSetup, verifyRecovery, verifySignIn } from "@/lib/server/admins"
+import { homeFor, mayOpen } from "@/lib/bridal/auditor"
+import { startSuperAdminSetup, verifyAuditor, verifyRecovery, verifySignIn } from "@/lib/server/admins"
 import { ipKey } from "@/lib/server/app-url"
 import { UserError } from "@/lib/server/errors"
 import { clearFailures, isLocked, pause, recordFailure } from "@/lib/server/rate-limit"
@@ -46,7 +46,31 @@ export async function adminSignIn(_prev: AdminLoginState, formData: FormData): P
   clearFailures(`admin:${email}`)
   await setSession(admin.id, "admin")
   const next = safeNext(formData.get("next"))
-  redirect(admin.role === "manager" && !managerMayOpen(next.split("?")[0]) ? MANAGER_HOME : next)
+  redirect(mayOpen(admin.role, next.split("?")[0]) ? next : homeFor(admin.role))
+}
+
+export type AuditorLoginState = { error?: string; username?: string } | undefined
+
+// The view-only auditor: username + password (AUDITOR_USERNAME /
+// AUDITOR_PASSWORD in .env.local). Same lock-out as the admin sign-in.
+export async function auditorSignIn(_prev: AuditorLoginState, formData: FormData): Promise<AuditorLoginState> {
+  const username = String(formData.get("username") ?? "").trim().slice(0, 100)
+  const password = String(formData.get("password") ?? "").slice(0, 200)
+  if (!username || !password) return { error: "Enter the username and password.", username }
+
+  const keys = [`auditor:${username.toLowerCase()}`, await ipKey()]
+  if (isLocked(...keys)) return { error: "Too many wrong attempts. Wait 10 minutes and try again.", username }
+
+  const auditor = await verifyAuditor(username, password)
+  if (!auditor) {
+    recordFailure(...keys)
+    await pause()
+    return { error: "Wrong username or password, or the auditor account is switched off.", username }
+  }
+  clearFailures(keys[0])
+  await setSession(auditor.id, "admin")
+  const next = safeNext(formData.get("next"))
+  redirect(mayOpen("auditor", next.split("?")[0]) ? next : homeFor("auditor"))
 }
 
 export type SetupStartState = { error?: string; email?: string } | undefined

@@ -1,14 +1,66 @@
 "use client"
 
 import * as React from "react"
-import { KeyRoundIcon, LogInIcon, ShieldCheckIcon } from "lucide-react"
+import { EyeIcon, KeyRoundIcon, LogInIcon, ShieldCheckIcon } from "lucide-react"
 
-import { adminSignIn, startFirstSetup } from "@/app/admin/login/actions"
+import { adminSignIn, auditorSignIn, startFirstSetup } from "@/app/admin/login/actions"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 
 export function AdminLoginForm({ next }: { next?: string }) {
+  const [auditor, setAuditor] = React.useState(false)
+  return (
+    <div className="grid gap-4">
+      {auditor ? <AuditorLoginForm next={next} /> : <AuthenticatorLoginForm next={next} />}
+      <button
+        type="button"
+        onClick={() => setAuditor((a) => !a)}
+        className="mx-auto flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <EyeIcon className="size-4" />
+        {auditor ? "Admin? Sign in with Google Authenticator" : "Auditor? Sign in with username and password"}
+      </button>
+    </div>
+  )
+}
+
+// The view-only auditor account: username + password.
+function AuditorLoginForm({ next }: { next?: string }) {
+  const [state, action, pending] = React.useActionState(auditorSignIn, undefined)
+  return (
+    <form action={action}>
+      <input type="hidden" name="next" value={next ?? ""} />
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="username">Username</FieldLabel>
+          <Input
+            id="username"
+            name="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            defaultValue={state?.username}
+            required
+            autoFocus
+            aria-invalid={!!state?.error}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="password">Password</FieldLabel>
+          <Input id="password" name="password" type="password" autoComplete="current-password" required aria-invalid={!!state?.error} />
+          <FieldDescription>View-only access to hires and income &amp; expenses.</FieldDescription>
+        </Field>
+        {state?.error && <FieldError role="alert">{state.error}</FieldError>}
+        <Button type="submit" size="lg" className="w-full rounded-full" disabled={pending}>
+          <LogInIcon data-icon="inline-start" />
+          {pending ? "Signing in…" : "Sign in"}
+        </Button>
+      </FieldGroup>
+    </form>
+  )
+}
+
+function AuthenticatorLoginForm({ next }: { next?: string }) {
   const [state, action, pending] = React.useActionState(adminSignIn, undefined)
   const [recovery, setRecovery] = React.useState(false)
   return (

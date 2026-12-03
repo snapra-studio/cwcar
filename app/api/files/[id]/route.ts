@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 
+import { AUDITOR_FILES } from "@/lib/bridal/auditor"
 import type { FileMeta } from "@/lib/bridal/types"
 import { q } from "@/lib/server/db"
 import { getFile } from "@/lib/server/files"
@@ -14,6 +15,7 @@ import { getObject } from "@/lib/server/storage"
 //   receipts, vehicle papers    admin only
 //   driver papers               super admin only
 //   (managers: none of the above, only the public files)
+//   (auditors: expense receipts only, view-only)
 // Anyone else gets 404, so the response never confirms a file exists.
 // Bytes are streamed from storage; the storage address is never revealed.
 const PUBLIC: FileMeta["ownerType"][] = ["car_image", "cover", "cover_video", "brochure"]
@@ -24,6 +26,7 @@ async function canRead(meta: FileMeta) {
   if (session?.role === "admin") {
     const admin = await activeAdmin(session)
     if (!admin || admin.role === "manager") return false
+    if (admin.role === "auditor") return AUDITOR_FILES.includes(meta.ownerType)
     return meta.ownerType !== "driver_doc" || admin.role === "super_admin"
   }
   if (session?.role === "driver" && meta.ownerType === "booking") {
