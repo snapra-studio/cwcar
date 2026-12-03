@@ -5,6 +5,7 @@ import { FileSpreadsheetIcon, PaperclipIcon, PlusIcon, ReceiptIcon, Trash2Icon }
 import { toast } from "sonner"
 
 import { ConfirmAction } from "@/components/bridal/confirm-action"
+import { useAdminMe } from "@/components/bridal/admin-me"
 import { FilesDialog } from "@/components/bridal/files-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -28,6 +29,8 @@ export const indirectInPeriod = (all: IndirectExpense[], from: string, to: strin
 
 export function IndirectExpensesCard({ from, to, valid }: { from: string; to: string; valid: boolean }) {
   const { indirect, files } = useBridal()
+  // Auditors see the expenses and receipts but can't add, change or remove any.
+  const auditor = useAdminMe()?.role === "auditor"
   const [busy, setBusy] = React.useState(false)
   const entries = valid
     ? indirectInPeriod(indirect, from, to).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
@@ -71,7 +74,7 @@ export function IndirectExpensesCard({ from, to, valid }: { from: string; to: st
         </CardAction>
       </CardHeader>
       <CardContent className="grid gap-5">
-        <IndirectForm />
+        {!auditor && <IndirectForm />}
 
         {entries.length === 0 ? (
           <Empty className="py-6">
@@ -80,7 +83,7 @@ export function IndirectExpensesCard({ from, to, valid }: { from: string; to: st
                 <ReceiptIcon />
               </EmptyMedia>
               <EmptyTitle>No indirect expenses in this period</EmptyTitle>
-              <EmptyDescription>Add one above, or pick another period.</EmptyDescription>
+              <EmptyDescription>{auditor ? "Pick another period." : "Add one above, or pick another period."}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
@@ -128,53 +131,56 @@ export function IndirectExpensesCard({ from, to, valid }: { from: string; to: st
 }
 
 function IndirectRow({ entry: e, receipts }: { entry: IndirectExpense; receipts: number }) {
+  const auditor = useAdminMe()?.role === "auditor"
   return (
     <TableRow>
       <TableCell className="whitespace-nowrap">{fmtDate(e.date)}</TableCell>
       <TableCell>
         <Badge variant="secondary">{e.category}</Badge>
       </TableCell>
-      <TableCell className="min-w-44">
-        <AssignVehicle entry={e} />
-      </TableCell>
+      <TableCell className="min-w-44">{auditor ? e.carName || "Not assigned" : <AssignVehicle entry={e} />}</TableCell>
       <TableCell className="max-w-64 whitespace-normal text-muted-foreground">{e.note || "—"}</TableCell>
       <TableCell className="text-right font-medium tabular-nums">{rs(e.amount)}</TableCell>
       <TableCell className="text-right whitespace-nowrap">
-        <FilesDialog
-          ownerType="indirect"
-          ownerId={e.id}
-          title={`Receipt · ${e.category} ${rs(e.amount)}`}
-          description="Attach a photo or PDF of the receipt."
-          trigger={
-            <Button
-              size="sm"
-              variant="ghost"
-              className={cn("h-7 gap-1 px-2", receipts ? "text-primary" : "text-muted-foreground")}
-              aria-label={receipts ? `${receipts} receipt(s)` : "Attach receipt"}
-            >
-              <PaperclipIcon className="size-4" />
-              {receipts ? receipts : ""}
-            </Button>
-          }
-        />
-        <ConfirmAction
-          trigger={
-            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${e.category}`}>
-              <Trash2Icon />
-            </Button>
-          }
-          title="Remove this expense?"
-          description={`${e.category} · ${rs(e.amount)} · ${fmtDate(e.date)}${receipts ? " (and its receipt)" : ""}`}
-          confirmLabel="Remove"
-          onConfirm={async () => {
-            try {
-              await removeIndirect(e.id)
-              toast.success("Expense removed")
-            } catch (err) {
-              toast.error(err instanceof Error ? err.message : "Could not remove. Try again.")
+        {(!auditor || receipts > 0) && (
+          <FilesDialog
+            ownerType="indirect"
+            ownerId={e.id}
+            title={`Receipt · ${e.category} ${rs(e.amount)}`}
+            description={auditor ? undefined : "Attach a photo or PDF of the receipt."}
+            trigger={
+              <Button
+                size="sm"
+                variant="ghost"
+                className={cn("h-7 gap-1 px-2", receipts ? "text-primary" : "text-muted-foreground")}
+                aria-label={receipts ? `${receipts} receipt(s)` : "Attach receipt"}
+              >
+                <PaperclipIcon className="size-4" />
+                {receipts ? receipts : ""}
+              </Button>
             }
-          }}
-        />
+          />
+        )}
+        {!auditor && (
+          <ConfirmAction
+            trigger={
+              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${e.category}`}>
+                <Trash2Icon />
+              </Button>
+            }
+            title="Remove this expense?"
+            description={`${e.category} · ${rs(e.amount)} · ${fmtDate(e.date)}${receipts ? " (and its receipt)" : ""}`}
+            confirmLabel="Remove"
+            onConfirm={async () => {
+              try {
+                await removeIndirect(e.id)
+                toast.success("Expense removed")
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not remove. Try again.")
+              }
+            }}
+          />
+        )}
       </TableCell>
     </TableRow>
   )

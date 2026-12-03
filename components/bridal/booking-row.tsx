@@ -17,8 +17,9 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
-import { fmtDate, fmtTime, rs } from "@/lib/bridal/format"
 import { useAdminMe } from "@/components/bridal/admin-me"
+import { isRestricted } from "@/lib/bridal/auditor"
+import { fmtDate, fmtTime, rs } from "@/lib/bridal/format"
 import { cancelBooking, carNames, removeBooking, useBridal } from "@/lib/bridal/store"
 import type { Booking, Car } from "@/lib/bridal/types"
 
@@ -33,8 +34,9 @@ export function BookingRow({
   onInvoice: (b: Booking) => void
 }) {
   const { drivers } = useBridal()
-  // Managers can look and add income / expenses, not edit, cancel or open files.
-  const manager = useAdminMe()?.role === "manager"
+  // Managers and auditors look only: no edit, cancel, remove or hire files
+  // (managers add income / expenses from the finance page).
+  const restricted = isRestricted(useAdminMe()?.role)
   const driverName = (id?: string) => drivers.find((d) => d.id === id)?.name
   const routes = b.cars.map((c) => ({
     name: c.carName,
@@ -114,7 +116,7 @@ export function BookingRow({
         <Button size="sm" variant="outline" onClick={() => onInvoice(b)}>
           Invoice
         </Button>
-        {live && !manager && (
+        {live && !restricted && (
           <Button size="sm" variant="outline" asChild>
             <Link href={`/admin/dashboard/bookings/${b.id}/edit`}>
               <PencilIcon data-icon="inline-start" />
@@ -130,7 +132,7 @@ export function BookingRow({
             </Link>
           </Button>
         )}
-        {!manager && (
+        {!restricted && (
           <FilesDialog
             ownerType="booking"
             ownerId={b.id}
@@ -138,7 +140,7 @@ export function BookingRow({
             description="Agreement, customer ID copy, payment slips. Drivers assigned to this hire can view them."
           />
         )}
-        {live && !manager && (
+        {live && !restricted && (
           <ReasonDialog
             trigger={
               <Button size="sm" variant="destructive">
@@ -151,7 +153,7 @@ export function BookingRow({
             onConfirm={cancel}
           />
         )}
-        {live && !manager && (
+        {live && !restricted && (
           <ReasonDialog
             trigger={
               <Button size="sm" variant="outline">

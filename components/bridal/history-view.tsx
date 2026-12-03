@@ -153,7 +153,11 @@ function History() {
   const { cars, bookings, window } = useBridal()
   // Managers see only hires in their window (the server sends no others), no
   // Excel export (it holds income, expenses and profit).
-  const manager = useAdminMe()?.role === "manager"
+  const role = useAdminMe()?.role
+  const manager = role === "manager"
+  // Auditors see every upcoming and completed hire, not just the latest 15.
+  const auditor = role === "auditor"
+  const limit = auditor ? undefined : 15
   const [day, setDay] = React.useState(todayIso)
   const [invoice, setInvoice] = React.useState<Booking | null>(null)
 
@@ -165,15 +169,21 @@ function History() {
   const upcoming = bookings
     .filter((b) => isActive(b) && b.date >= today)
     .sort((a, b) => (a.date + startTime(a)).localeCompare(b.date + startTime(b)))
-    .slice(0, 15)
+    .slice(0, limit)
   // Hires whose date has passed (not cancelled), most recent first.
   const completed = bookings
     .filter((b) => isActive(b) && b.date < today)
     .sort((a, b) => (b.date + startTime(b)).localeCompare(a.date + startTime(a)))
-    .slice(0, 15)
+    .slice(0, limit)
 
   return (
     <div className="grid gap-4">
+      {auditor && (
+        <p className="rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">
+          <strong className="text-foreground">View only.</strong> Every hire, past and upcoming. Nothing can be changed from
+          this account.
+        </p>
+      )}
       {manager && window && (
         <p className="rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">
           Showing hires from <strong className="text-foreground">{fmtDate(window.from)}</strong> to{" "}
@@ -214,6 +224,7 @@ function History() {
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Upcoming</CardTitle>
+          {auditor && <CardDescription>{upcoming.length} upcoming hire{upcoming.length === 1 ? "" : "s"}.</CardDescription>}
         </CardHeader>
         <CardContent>
           {upcoming.length ? (
@@ -223,7 +234,7 @@ function History() {
               ))}
             </ItemGroup>
           ) : (
-            <NoBookings>No upcoming hires. Confirm one from Manage Inquiries.</NoBookings>
+            <NoBookings>{auditor ? "No upcoming hires." : "No upcoming hires. Confirm one from Manage Inquiries."}</NoBookings>
           )}
         </CardContent>
       </Card>
@@ -232,7 +243,11 @@ function History() {
         <CardHeader>
           <CardTitle className="text-lg">Completed</CardTitle>
           <CardDescription>
-            {manager ? "Hires from the last 7 days whose date has passed." : "The latest hires whose date has passed. Use Download Excel for older ones."}
+            {manager
+              ? "Hires from the last 7 days whose date has passed."
+              : auditor
+                ? `Every hire whose date has passed, most recent first (${completed.length}).`
+                : "The latest hires whose date has passed. Use Download Excel for older ones."}
           </CardDescription>
         </CardHeader>
         <CardContent>

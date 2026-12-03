@@ -194,6 +194,8 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
   const [busy, setBusy] = React.useState(false)
   const self = a.id === me.id
   const expired = a.inviteExpired
+  // The view-only auditor (username + password): suspend / turn back on only.
+  const auditor = a.role === "auditor"
 
   async function act<T>(fn: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>, done: (data: T) => void) {
     setBusy(true)
@@ -221,6 +223,7 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
             </Badge>
           )}
           {a.role === "manager" && <Badge variant="secondary">Manager</Badge>}
+          {auditor && <Badge variant="secondary">Auditor · view only</Badge>}
           {self && <Badge variant="outline">You</Badge>}
           <span className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", STATUS[a.status].className)}>
             {expired ? "Invitation expired" : STATUS[a.status].label}
@@ -253,7 +256,7 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
               Send invitation again
             </Button>
           )}
-          {a.status === "active" && (
+          {a.status === "active" && !auditor && (
             <ConfirmAction
               trigger={
                 <Button size="sm" variant="outline" className="rounded-full" disabled={busy}>
@@ -283,7 +286,7 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
               {a.status === "active" ? "Suspend" : "Turn back on"}
             </Button>
           )}
-          {(a.status === "active" || a.status === "suspended") && a.role !== "manager" && (
+          {(a.status === "active" || a.status === "suspended") && a.role !== "manager" && !auditor && (
             <ConfirmAction
               trigger={
                 <Button size="sm" variant="outline" className="rounded-full" disabled={busy}>
@@ -306,7 +309,7 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
               }
             />
           )}
-          {(a.status === "active" || a.status === "suspended") && a.role !== "super_admin" && (
+          {(a.status === "active" || a.status === "suspended") && a.role !== "super_admin" && !auditor && (
             <ConfirmAction
               trigger={
                 <Button size="sm" variant="outline" className="rounded-full" disabled={busy}>
@@ -328,17 +331,21 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
               }
             />
           )}
-          <ConfirmAction
-            trigger={
-              <Button size="sm" variant="destructive" className="rounded-full" disabled={busy}>
-                {a.status === "pending" ? "Reject" : a.status === "invited" ? "Cancel invitation" : "Remove"}
-              </Button>
-            }
-            title={`${a.status === "pending" ? "Reject" : "Remove"} ${a.name || a.email}?`}
-            description="They lose access to the dashboard straight away. You can invite them again later."
-            confirmLabel={a.status === "pending" ? "Reject" : "Remove"}
-            onConfirm={() => act(() => removeAdminAction(a.id), () => toast.success("Removed"))}
-          />
+          {/* The auditor signs in with a password from .env.local, so removing
+              it would only re-create it at the next sign-in: suspend it instead. */}
+          {!auditor && (
+            <ConfirmAction
+              trigger={
+                <Button size="sm" variant="destructive" className="rounded-full" disabled={busy}>
+                  {a.status === "pending" ? "Reject" : a.status === "invited" ? "Cancel invitation" : "Remove"}
+                </Button>
+              }
+              title={`${a.status === "pending" ? "Reject" : "Remove"} ${a.name || a.email}?`}
+              description="They lose access to the dashboard straight away. You can invite them again later."
+              confirmLabel={a.status === "pending" ? "Reject" : "Remove"}
+              onConfirm={() => act(() => removeAdminAction(a.id), () => toast.success("Removed"))}
+            />
+          )}
         </div>
       )}
     </li>

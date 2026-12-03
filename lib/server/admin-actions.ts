@@ -2,10 +2,11 @@
 
 import { z } from "zod"
 
+import { AUDITOR_FILES } from "@/lib/bridal/auditor"
 import { managerWindow } from "@/lib/bridal/manager"
 import type { AdminView } from "@/lib/server/admins"
 import { deleteFile, getFile } from "@/lib/server/files"
-import { Forbidden, requireAdmin, requireStaff } from "@/lib/server/guard"
+import { Forbidden, requireAdmin, requireStaff, requireViewer } from "@/lib/server/guard"
 import * as repo from "@/lib/server/repo"
 import {
   blockSchema,
@@ -43,6 +44,11 @@ async function runStaff<T>(fn: (me: AdminView) => T | Promise<T>): Promise<Resul
   return attempt(async () => fn(await requireStaff()))
 }
 
+// Every admin account, auditors included. Reads only.
+async function runViewer<T>(fn: (me: AdminView) => T | Promise<T>): Promise<Result<T>> {
+  return attempt(async () => fn(await requireViewer()))
+}
+
 async function attempt<T>(fn: () => T | Promise<T>): Promise<Result<T>> {
   try {
     return { ok: true, data: await fn() }
@@ -62,11 +68,16 @@ const windowNow = () => managerWindow(todayInBusinessTz())
 
 // ---- Snapshot ----
 // Admins get everything; a manager only what their screens need, with hires
-// limited to their window (see repo.getManagerState).
+// limited to their window (see repo.getManagerState). An auditor sees every
+// hire and all income & expenses, with only the receipts among the files
+// (not customers' ID copies or vehicle / driver papers).
 export async function loadAdminState() {
-  return runStaff((me) =>
-    me.role === "manager" ? repo.getManagerState(windowNow()) : repo.getAdminState({ superAdmin: me.role === "super_admin" })
-  )
+  return runViewer(async (me) => {
+    if (me.role === "manager") return repo.getManagerState(windowNow())
+    const state = await repo.getAdminState({ superAdmin: me.role === "super_admin" })
+    if (me.role !== "auditor") return state
+    return { ...state, files: state.files.filter((f) => AUDITOR_FILES.includes(f.ownerType)) }
+  })
 }
 
 // ---- Bookings ----

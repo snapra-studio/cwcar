@@ -1,6 +1,7 @@
 import "server-only"
 
-import { checkAdminCredentials } from "@/lib/auth"
+import { checkAdminCredentials, checkAuditorCredentials } from "@/lib/auth"
+import { AUDITOR_ACCOUNT } from "@/lib/bridal/auditor"
 import { uid } from "@/lib/bridal/format"
 import { q, type Row } from "@/lib/server/db"
 import { UserError } from "@/lib/server/errors"
@@ -30,7 +31,9 @@ import {
 
 // manager: a restricted account (List Hires, New booking, adding income /
 // expenses only); see lib/bridal/manager.ts.
-export type AdminRole = "super_admin" | "admin" | "manager"
+// auditor: view-only (every hire, income & expenses), one account signed in
+// with a username + password; see lib/bridal/auditor.ts.
+export type AdminRole = "super_admin" | "admin" | "manager" | "auditor"
 export type AdminStatus = "invited" | "pending" | "active" | "suspended"
 
 export type AdminView = {
@@ -151,10 +154,18 @@ async function target(id: string, actorId: string) {
   return r
 }
 
+// The auditor account signs in with a shared password, so it must stay
+// view-only: it can be suspended and turned back on, nothing else (a new
+// role would give that password real powers).
+function notAuditor(r: Row) {
+  if (r.role === "auditor") throw new UserError("The auditor account can only be suspended or turned back on.")
+}
+
 // Make someone a super admin, or a regular admin again. A regular admin
 // loses any recovery codes (only super admins have them).
 export async function setRole(id: string, actorId: string, role: AdminRole) {
-  await target(id, actorId)
+  notAuditor(await target(id, actorId))
+  if (role === "auditor") throw new UserError("Nobody can be made the auditor.")
   const [r] = await q(
     `UPDATE admins SET role = $2, updated_at = now(),
        recovery_hashes = CASE WHEN $2 <> 'super_admin' THEN '{}' ELSE recovery_hashes END
@@ -171,6 +182,7 @@ export async function setRole(id: string, actorId: string, role: AdminRole) {
 
 export async function resendInvite(id: string, actorId: string) {
   const r = await target(id, actorId)
+  notAuditor(r)
   if (r.status !== "invited") throw new UserError("Only invitations that haven't been used can be sent again.")
   return { admin: toView(r), token: await setInvite(id) }
 }
@@ -178,7 +190,7 @@ export async function resendInvite(id: string, actorId: string) {
 // Lost or new phone: the admin sets the app up again from a new link, and
 // must be approved again.
 export async function resetAuthenticator(id: string, actorId: string) {
-  await target(id, actorId)
+  notAuditor(await target(id, actorId))
   await q(
     `UPDATE admins SET status = 'invited', totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL,
        recovery_hashes = '{}', updated_at = now() WHERE id = $1`,
@@ -209,8 +221,10 @@ export async function setSuspended(id: string, actorId: string, suspended: boole
   return toView(r)
 }
 
+// The auditor can't be removed: the next sign-in would only create the
+// account again. Suspend it instead (or remove AUDITOR_PASSWORD).
 export async function removeAdmin(id: string, actorId: string) {
-  await target(id, actorId)
+  notAuditor(await target(id, actorId))
   await q("DELETE FROM admins WHERE id = $1", [id])
 }
 
@@ -278,6 +292,25 @@ export async function verifySignIn(email: string, code: string) {
     [r.id, step]
   )
   return ok ? toView(ok) : null
+}
+
+// The view-only auditor: username + password from .env.local
+// (AUDITOR_USERNAME / AUDITOR_PASSWORD). Its account row is created on the
+// first good sign-in; after that a super admin can suspend it, which this
+// respects. Returns null for wrong details, a suspended account, or when the
+// auditor isn't configured.
+export async function verifyAuditor(username: string, password: string) {
+  if (!checkAuditorCredentials(username, password)) return null
+  await q(
+    `INSERT INTO admins (id, email, name, role, status, approved_at) VALUES ($1, $2, 'Auditor', 'auditor', 'active', now())
+     ON CONFLICT (lower(email)) DO NOTHING`,
+    [uid(), AUDITOR_ACCOUNT]
+  )
+  const [r] = await q(
+    `UPDATE admins SET last_login_at = now() WHERE lower(email) = $1 AND role = 'auditor' AND status = 'active' RETURNING *`,
+    [AUDITOR_ACCOUNT]
+  )
+  return r ? toView(r) : null
 }
 
 // A one-time recovery code instead of the app (super admin, lost phone).

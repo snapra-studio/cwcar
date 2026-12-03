@@ -10,7 +10,7 @@ import { ReminderBanner } from "@/components/bridal/reminder-banner"
 import { TopNav } from "@/components/top-nav"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { MANAGER_HOME, managerMayOpen } from "@/lib/bridal/manager"
+import { homeFor, mayOpen } from "@/lib/bridal/auditor"
 import { useBridal } from "@/lib/bridal/store"
 
 // Shown instead of endless loading skeletons if the data can't be fetched.
@@ -36,10 +36,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const { error } = useBridal()
   const me = useAdminMe()
   const router = useRouter()
-  const blocked = me?.role === "manager" && !managerMayOpen(pathname)
+  const blocked = !!me && !mayOpen(me.role, pathname)
   React.useEffect(() => {
-    if (blocked) router.replace(MANAGER_HOME)
-  }, [blocked, router])
+    if (blocked && me) router.replace(homeFor(me.role))
+  }, [blocked, me, router])
   if (blocked) return null
 
   if (pathname === "/admin/dashboard") {

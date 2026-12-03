@@ -25,6 +25,7 @@ import {
 
 import { logout } from "@/app/admin/login/actions"
 import { ACCOUNT_URL, accountTitle, useAdminMe, type AdminMe } from "@/components/bridal/admin-me"
+import { AUDITOR_HOME, homeFor, isRestricted } from "@/lib/bridal/auditor"
 import { MANAGER_HOME } from "@/lib/bridal/manager"
 import { useBridal } from "@/lib/bridal/store"
 import { cn } from "@/lib/utils"
@@ -87,10 +88,20 @@ const MANAGER_ITEMS = [
   { title: "Income & Expenses", url: "/admin/dashboard/finance", icon: WalletIcon, description: "Add income or an expense to a hire" },
 ]
 
+// An auditor's whole menu, view only (see lib/bridal/auditor.ts); the server enforces it.
+const AUDITOR_ITEMS = [
+  { title: "List Hires", url: AUDITOR_HOME, icon: ListIcon, description: "Every hire, past and upcoming" },
+  { title: "Income & Expenses", url: "/admin/dashboard/finance", icon: WalletIcon, description: "Income, expenses and profit per hire" },
+]
+
 // The sections this admin may open (Drivers, Customers: super admins only;
-// managers: their own short menu).
+// managers and auditors: their own short menu).
 export const navItemsFor = (me: AdminMe | null) =>
-  me?.role === "manager" ? MANAGER_ITEMS : NAV_ITEMS.filter((i) => !("superOnly" in i) || me?.role === "super_admin")
+  me?.role === "manager"
+    ? MANAGER_ITEMS
+    : me?.role === "auditor"
+      ? AUDITOR_ITEMS
+      : NAV_ITEMS.filter((i) => !("superOnly" in i) || me?.role === "super_admin")
 
 const isActiveLink = (pathname: string, url: string) =>
   url === "/admin/dashboard" ? pathname === url : pathname === url || pathname.startsWith(`${url}/`)
@@ -121,7 +132,7 @@ export function TopNav({ overlay = false }: { overlay?: boolean }) {
       )}
     >
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4">
-        <Link href={me?.role === "manager" ? MANAGER_HOME : "/admin/dashboard"} className="flex min-w-0 shrink-0 items-center gap-2.5">
+        <Link href={homeFor(me?.role)} className="flex min-w-0 shrink-0 items-center gap-2.5">
           <Image
             src="/logo.png"
             alt="Chrish Wedding Hires"
@@ -155,7 +166,7 @@ export function TopNav({ overlay = false }: { overlay?: boolean }) {
               </Link>
             )
           })}
-          {me && me.role !== "manager" && (
+          {me && !isRestricted(me.role) && (
             <Link
               href={ACCOUNT_URL}
               title={`${accountTitle(me)} · ${me.email}`}
@@ -220,7 +231,7 @@ export function TopNav({ overlay = false }: { overlay?: boolean }) {
                 </li>
               )
             })}
-            {me && me.role !== "manager" && (
+            {me && !isRestricted(me.role) && (
               <li>
                 <Link
                   href={ACCOUNT_URL}
