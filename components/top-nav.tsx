@@ -112,6 +112,7 @@ export function TopNav({ overlay = false }: { overlay?: boolean }) {
   const pathname = usePathname()
   const { settings } = useBridal()
   const me = useAdminMe()
+  const auditor = me?.role === "auditor"
   const [open, setOpen] = React.useState(false)
   const accountActive = pathname === ACCOUNT_URL
 
@@ -193,21 +194,55 @@ export function TopNav({ overlay = false }: { overlay?: boolean }) {
           />
         </nav>
 
-        <button
-          type="button"
-          aria-label={open ? "Close menu" : "Open menu"}
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-          className={cn(
-            "ml-auto grid size-10 place-items-center rounded-full transition-colors xl:hidden",
-            overlay ? "hover:bg-white/15" : "hover:bg-primary/10"
-          )}
-        >
-          {open ? <XIcon className="size-5" /> : <MenuIcon className="size-5" />}
-        </button>
+        {auditor ? (
+          // Two pages only: tabs below instead of a menu, and log out right here.
+          <LogoutButton
+            className="ml-auto inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive xl:hidden"
+            iconClassName="size-4"
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+            className={cn(
+              "ml-auto grid size-10 place-items-center rounded-full transition-colors xl:hidden",
+              overlay ? "hover:bg-white/15" : "hover:bg-primary/10"
+            )}
+          >
+            {open ? <XIcon className="size-5" /> : <MenuIcon className="size-5" />}
+          </button>
+        )}
       </div>
 
-      {open && (
+      {/* Auditor on a phone or tablet: both pages always one tap away. */}
+      {auditor && (
+        <nav aria-label="Main" className="border-t xl:hidden">
+          <ul className="mx-auto grid max-w-7xl grid-cols-2 gap-1 p-1.5">
+            {navItemsFor(me).map((item) => {
+              const active = isActiveLink(pathname, item.url)
+              return (
+                <li key={item.url}>
+                  <Link
+                    href={item.url}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex h-10 items-center justify-center gap-2 rounded-full text-sm font-medium transition-colors",
+                      active ? "bg-primary text-primary-foreground" : "text-foreground/80 hover:bg-primary/10"
+                    )}
+                  >
+                    <item.icon className="size-4" />
+                    {item.title}
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </nav>
+      )}
+
+      {open && !auditor && (
         <nav
           aria-label="Main"
           className="absolute inset-x-0 top-16 animate-in border-b bg-background text-foreground shadow-lg duration-200 fade-in slide-in-from-top-2 xl:hidden"
