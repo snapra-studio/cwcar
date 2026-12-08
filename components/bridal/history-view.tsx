@@ -5,6 +5,7 @@ import { CalendarIcon, FileSpreadsheetIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { useAdminMe } from "@/components/bridal/admin-me"
+import { AuditorHires } from "@/components/bridal/auditor-hires"
 import { BookingRow } from "@/components/bridal/booking-row"
 import { InvoiceDialog } from "@/components/bridal/invoice-dialog"
 import { Button } from "@/components/ui/button"
@@ -21,6 +22,7 @@ import type { Booking } from "@/lib/bridal/types"
 
 export function HistoryView() {
   const { ready } = useBridal()
+  const auditor = useAdminMe()?.role === "auditor"
   if (!ready) {
     return (
       <div className="grid gap-4">
@@ -29,7 +31,23 @@ export function HistoryView() {
       </div>
     )
   }
-  return <History />
+  return auditor ? <AuditorHistory /> : <History />
+}
+
+// Auditors: every hire, view only, in tabs with search (see AuditorHires),
+// plus the Excel download.
+function AuditorHistory() {
+  const [invoice, setInvoice] = React.useState<Booking | null>(null)
+  return (
+    <div className="grid gap-4">
+      <p className="rounded-xl border bg-card px-4 py-2.5 text-sm text-muted-foreground">
+        <strong className="text-foreground">View only.</strong> Nothing can be changed from this account.
+      </p>
+      <AuditorHires onInvoice={setInvoice} />
+      <ExportCard />
+      <InvoiceDialog booking={invoice} onOpenChange={(open) => !open && setInvoice(null)} />
+    </div>
+  )
 }
 
 function NoBookings({ children }: { children: React.ReactNode }) {
@@ -153,11 +171,7 @@ function History() {
   const { cars, bookings, window } = useBridal()
   // Managers see only hires in their window (the server sends no others), no
   // Excel export (it holds income, expenses and profit).
-  const role = useAdminMe()?.role
-  const manager = role === "manager"
-  // Auditors see every upcoming and completed hire, not just the latest 15.
-  const auditor = role === "auditor"
-  const limit = auditor ? undefined : 15
+  const manager = useAdminMe()?.role === "manager"
   const [day, setDay] = React.useState(todayIso)
   const [invoice, setInvoice] = React.useState<Booking | null>(null)
 
@@ -169,21 +183,15 @@ function History() {
   const upcoming = bookings
     .filter((b) => isActive(b) && b.date >= today)
     .sort((a, b) => (a.date + startTime(a)).localeCompare(b.date + startTime(b)))
-    .slice(0, limit)
+    .slice(0, 15)
   // Hires whose date has passed (not cancelled), most recent first.
   const completed = bookings
     .filter((b) => isActive(b) && b.date < today)
     .sort((a, b) => (b.date + startTime(b)).localeCompare(a.date + startTime(a)))
-    .slice(0, limit)
+    .slice(0, 15)
 
   return (
     <div className="grid gap-4">
-      {auditor && (
-        <p className="rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">
-          <strong className="text-foreground">View only.</strong> Every hire, past and upcoming. Nothing can be changed from
-          this account.
-        </p>
-      )}
       {manager && window && (
         <p className="rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">
           Showing hires from <strong className="text-foreground">{fmtDate(window.from)}</strong> to{" "}
@@ -224,7 +232,6 @@ function History() {
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Upcoming</CardTitle>
-          {auditor && <CardDescription>{upcoming.length} upcoming hire{upcoming.length === 1 ? "" : "s"}.</CardDescription>}
         </CardHeader>
         <CardContent>
           {upcoming.length ? (
@@ -234,7 +241,7 @@ function History() {
               ))}
             </ItemGroup>
           ) : (
-            <NoBookings>{auditor ? "No upcoming hires." : "No upcoming hires. Confirm one from Manage Inquiries."}</NoBookings>
+            <NoBookings>No upcoming hires. Confirm one from Manage Inquiries.</NoBookings>
           )}
         </CardContent>
       </Card>
@@ -243,11 +250,7 @@ function History() {
         <CardHeader>
           <CardTitle className="text-lg">Completed</CardTitle>
           <CardDescription>
-            {manager
-              ? "Hires from the last 7 days whose date has passed."
-              : auditor
-                ? `Every hire whose date has passed, most recent first (${completed.length}).`
-                : "The latest hires whose date has passed. Use Download Excel for older ones."}
+            {manager ? "Hires from the last 7 days whose date has passed." : "The latest hires whose date has passed. Use Download Excel for older ones."}
           </CardDescription>
         </CardHeader>
         <CardContent>

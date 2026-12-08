@@ -10,7 +10,7 @@ import { FilesDialog } from "@/components/bridal/files-dialog"
 import { IndirectExpensesCard, indirectInPeriod } from "@/components/bridal/indirect-expenses"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -98,6 +98,12 @@ function Finance({ initialHireId }: { initialHireId?: string }) {
     : rows
   const shownTotals = needle ? sumRows(shown) : totals
 
+  // Phone cards come 20 at a time; a new period or search starts again at 20.
+  const listKey = `${from}|${to}|${needle}`
+  const [page, setPage] = React.useState({ key: listKey, limit: CARD_PAGE })
+  const cardLimit = page.key === listKey ? page.limit : CARD_PAGE
+  const cards = shown.slice(0, cardLimit)
+
   const presets = [
     { label: "This month", range: monthRange(0) },
     { label: "Last month", range: monthRange(-1) },
@@ -143,12 +149,21 @@ function Finance({ initialHireId }: { initialHireId?: string }) {
           { label: "Indirect expenses", value: indirectTotal, hint: "not tied to a hire" },
           { label: "Net profit", value: totals.profit - indirectTotal, strong: true },
         ].map((s) => (
-          <div key={s.label} className={cn("grid gap-1 rounded-xl border bg-card p-4", s.strong && "border-primary/40 bg-primary/10")}>
-            <dt className="text-xs tracking-widest text-muted-foreground uppercase">
+          <div
+            key={s.label}
+            className={cn(
+              "grid content-start gap-1 rounded-xl border bg-card p-3 sm:p-4",
+              // Net profit: full width on a phone, so it stands out.
+              s.strong && "col-span-2 border-primary/40 bg-primary/10 lg:col-span-1"
+            )}
+          >
+            <dt className="text-[11px] tracking-widest text-muted-foreground uppercase sm:text-xs">
               {s.label}
-              {s.hint && <span className="normal-case tracking-normal"> · {s.hint}</span>}
+              {s.hint && <span className="hidden normal-case tracking-normal sm:inline"> · {s.hint}</span>}
             </dt>
-            <dd className={cn("text-2xl font-semibold tabular-nums", s.value < 0 && "text-destructive")}>{rs(s.value)}</dd>
+            <dd className={cn("text-lg font-semibold whitespace-nowrap tabular-nums sm:text-2xl", s.value < 0 && "text-destructive")}>
+              {rs(s.value)}
+            </dd>
           </div>
         ))}
       </dl>
@@ -164,24 +179,23 @@ function Finance({ initialHireId }: { initialHireId?: string }) {
           <CardTitle className="text-lg">Hires</CardTitle>
           <CardDescription>
             Each hire&apos;s number is its invoice number.{" "}
-            {auditor ? "Open a hire to see its entries and receipts (view only)." : "Open a hire to see and remove its entries."}
+            {auditor ? "Tap a hire to see its entries and receipts." : "Open a hire to see and remove its entries."}
           </CardDescription>
-          <CardAction>
-            <InputGroup className="w-64 max-w-full">
-              <InputGroupAddon>
-                <SearchIcon />
-              </InputGroupAddon>
-              <InputGroupInput
-                type="search"
-                aria-label="Search invoice number"
-                placeholder="Search invoice no."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </InputGroup>
-          </CardAction>
         </CardHeader>
         <CardContent>
+          {/* Its own row (not beside the title), so it fits a phone. */}
+          <InputGroup className="mb-3 h-11 w-full sm:h-9 sm:w-72">
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              aria-label="Search invoice number"
+              placeholder="Search invoice no."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </InputGroup>
           {needle && shown.length > 0 && (
             <p className="mb-3 text-sm text-muted-foreground">
               {shown.length} hire{shown.length === 1 ? "" : "s"} matching &ldquo;{query.trim()}&rdquo; · all dates
@@ -201,42 +215,82 @@ function Finance({ initialHireId }: { initialHireId?: string }) {
               </EmptyHeader>
             </Empty>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Hire no.</TableHead>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead className="text-right">Hire</TableHead>
-                  <TableHead className="text-right">Extra in</TableHead>
-                  <TableHead className="text-right">Expenses</TableHead>
-                  <TableHead className="text-right">Profit</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {shown.map(({ b, m }) => (
-                  <HireRows
-                    key={b.id}
-                    booking={b}
-                    money={m}
-                    open={open === b.id}
-                    onToggle={() => setOpen(open === b.id ? null : b.id)}
-                    onAdd={() => addFor(b)}
-                  />
-                ))}
-              </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell colSpan={3}>Total · {shown.length} hire{shown.length === 1 ? "" : "s"}</TableCell>
-                  <TableCell className="text-right tabular-nums">{rs(shownTotals.hire)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{rs(shownTotals.extra)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{rs(shownTotals.out)}</TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">{rs(shownTotals.profit)}</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableFooter>
-            </Table>
+            <>
+              {/* Phones: the total first, then cards, 20 at a time. */}
+              <div className="grid gap-2 md:hidden">
+                <div className="grid gap-2 rounded-xl border border-primary/40 bg-primary/10 p-3">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">
+                      Total · {shown.length} hire{shown.length === 1 ? "" : "s"}
+                    </span>
+                    <span className="font-semibold tabular-nums">{rs(shownTotals.profit)}</span>
+                  </span>
+                  <MoneyGrid hire={shownTotals.hire} extra={shownTotals.extra} out={shownTotals.out} />
+                </div>
+                <ul className="grid gap-2">
+                  {cards.map(({ b, m }) => (
+                    <HireCard
+                      key={b.id}
+                      booking={b}
+                      money={m}
+                      open={open === b.id}
+                      onToggle={() => setOpen(open === b.id ? null : b.id)}
+                      onAdd={() => addFor(b)}
+                    />
+                  ))}
+                </ul>
+                <p className="pt-1 text-center text-sm text-muted-foreground">
+                  Showing {cards.length} of {shown.length}
+                </p>
+                {cards.length < shown.length && (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="w-full rounded-full"
+                    onClick={() => setPage({ key: listKey, limit: cardLimit + CARD_PAGE })}
+                  >
+                    Show {Math.min(CARD_PAGE, shown.length - cards.length)} more
+                  </Button>
+                )}
+              </div>
+              {/* Tablets and up: the table. */}
+              <Table className="hidden md:table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Hire no.</TableHead>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Customer</TableHead>
+                    <TableHead className="text-right">Hire</TableHead>
+                    <TableHead className="text-right">Extra in</TableHead>
+                    <TableHead className="text-right">Expenses</TableHead>
+                    <TableHead className="text-right">Profit</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {shown.map(({ b, m }) => (
+                    <HireRows
+                      key={b.id}
+                      booking={b}
+                      money={m}
+                      open={open === b.id}
+                      onToggle={() => setOpen(open === b.id ? null : b.id)}
+                      onAdd={() => addFor(b)}
+                    />
+                  ))}
+                </TableBody>
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={3}>Total · {shown.length} hire{shown.length === 1 ? "" : "s"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{rs(shownTotals.hire)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{rs(shownTotals.extra)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{rs(shownTotals.out)}</TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums">{rs(shownTotals.profit)}</TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableFooter>
+              </Table>
+            </>
           )}
         </CardContent>
       </Card>
@@ -259,10 +313,6 @@ function HireRows({
   onToggle: () => void
   onAdd: () => void
 }) {
-  const auditor = useAdminMe()?.role === "auditor"
-  const partnerCars = b.cars.filter((c) => c.ownerCost)
-  const entries = m.entries.slice().sort((x, y) => x.date.localeCompare(y.date) || x.createdAt.localeCompare(y.createdAt))
-
   return (
     <>
       <TableRow className="cursor-pointer" onClick={onToggle} aria-expanded={open}>
@@ -284,42 +334,115 @@ function HireRows({
       {open && (
         <TableRow className="hover:bg-transparent">
           <TableCell colSpan={8} className="bg-muted/40 whitespace-normal">
-            <div className="grid gap-3 py-1">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="text-muted-foreground">
-                  {b.type} · {carNames(b)}
-                </span>
-                {!auditor && (
-                  <Button size="sm" onClick={onAdd}>
-                    <PlusCircleIcon data-icon="inline-start" />
-                    Add income / expense
-                  </Button>
-                )}
-              </div>
-              {entries.length === 0 && partnerCars.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No extra income or expenses on this hire yet.</p>
-              ) : (
-                <ul className="grid gap-1.5">
-                  {partnerCars.map((c, i) => (
-                    <li key={`owner-${i}`} className="flex flex-wrap items-center gap-2 text-sm">
-                      <Badge variant="outline">Owner payment</Badge>
-                      <span>
-                        {c.carName} · {c.ownerName}
-                      </span>
-                      <span className="ml-auto font-medium tabular-nums">− {rs(c.ownerCost ?? 0)}</span>
-                      <span className="w-8" />
-                    </li>
-                  ))}
-                  {entries.map((e) => (
-                    <EntryItem key={e.id} entry={e} />
-                  ))}
-                </ul>
-              )}
-            </div>
+            <HireDetails booking={b} money={m} onAdd={onAdd} />
           </TableCell>
         </TableRow>
       )}
     </>
+  )
+}
+
+const CARD_PAGE = 20
+
+// Phones: one card per hire instead of a 7-column table. Tap to open its entries.
+function HireCard({
+  booking: b,
+  money: m,
+  open,
+  onToggle,
+  onAdd,
+}: {
+  booking: Booking
+  money: ReturnType<typeof hireMoney>
+  open: boolean
+  onToggle: () => void
+  onAdd: () => void
+}) {
+  const out = m.expenses + m.partnerCost
+  return (
+    <li className="overflow-hidden rounded-xl border bg-card">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="grid w-full gap-2.5 p-3 text-left">
+        <span className="flex items-start justify-between gap-3">
+          <span className="grid min-w-0">
+            <span className="font-medium">{b.invNo}</span>
+            <span className="text-sm break-words">{b.customer}</span>
+            <span className="text-xs text-muted-foreground">{fmtDate(b.date)}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            <span className="grid text-right">
+              <span className="text-[11px] tracking-wider text-muted-foreground uppercase">Profit</span>
+              <span className={cn("font-semibold tabular-nums", m.profit < 0 && "text-destructive")}>{rs(m.profit)}</span>
+            </span>
+            <ChevronDownIcon className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+          </span>
+        </span>
+        <MoneyGrid hire={m.hireIncome} extra={m.extraIncome} out={out} />
+      </button>
+      {open && (
+        <div className="border-t bg-muted/40 p-3">
+          <HireDetails booking={b} money={m} onAdd={onAdd} />
+        </div>
+      )}
+    </li>
+  )
+}
+
+// Hire / Extra in / Expenses side by side, for the phone cards and total.
+function MoneyGrid({ hire, extra, out }: { hire: number; extra: number; out: number }) {
+  return (
+    <span className="grid grid-cols-3 gap-2 rounded-lg bg-muted/50 px-2.5 py-2">
+      {[
+        { label: "Hire", value: hire },
+        { label: "Extra in", value: extra },
+        { label: "Expenses", value: out },
+      ].map((x) => (
+        <span key={x.label} className="grid min-w-0">
+          <span className="text-[11px] text-muted-foreground">{x.label}</span>
+          <span className="truncate text-sm tabular-nums">{x.value ? rs(x.value) : "—"}</span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+// What an opened hire shows: its type and cars, owner payments and entries.
+function HireDetails({ booking: b, money: m, onAdd }: { booking: Booking; money: ReturnType<typeof hireMoney>; onAdd: () => void }) {
+  const auditor = useAdminMe()?.role === "auditor"
+  const partnerCars = b.cars.filter((c) => c.ownerCost)
+  const entries = m.entries.slice().sort((x, y) => x.date.localeCompare(y.date) || x.createdAt.localeCompare(y.createdAt))
+  return (
+    <div className="grid gap-3 py-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span className="text-muted-foreground">
+          {b.type} · {carNames(b)}
+        </span>
+        {!auditor && (
+          <Button size="sm" onClick={onAdd}>
+            <PlusCircleIcon data-icon="inline-start" />
+            Add income / expense
+          </Button>
+        )}
+      </div>
+      {entries.length === 0 && partnerCars.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No extra income or expenses on this hire yet.</p>
+      ) : (
+        <ul className="grid gap-1.5">
+          {partnerCars.map((c, i) => (
+            <li key={`owner-${i}`} className="flex flex-wrap items-center gap-2 text-sm">
+              <Badge variant="outline">Owner payment</Badge>
+              <span>
+                {c.carName} · {c.ownerName}
+              </span>
+              <span className="ml-auto font-medium tabular-nums">− {rs(c.ownerCost ?? 0)}</span>
+              <span className="w-8" />
+            </li>
+          ))}
+          {entries.map((e) => (
+            <EntryItem key={e.id} entry={e} />
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
