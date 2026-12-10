@@ -62,7 +62,8 @@ export function checkAdminCredentials(email: string, password: string) {
   return emailOk && passwordOk
 }
 
-// The view-only auditor (lib/bridal/auditor.ts). The username is not
+// The view-only auditor's first password (lib/bridal/auditor.ts), used only
+// until it is stored in the database (see verifyAuditor). The username is not
 // case-sensitive; the password is. Off unless both are set.
 export function checkAuditorCredentials(username: string, password: string) {
   const user = process.env.AUDITOR_USERNAME

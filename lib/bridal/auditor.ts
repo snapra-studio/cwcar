@@ -4,8 +4,8 @@ import type { FileMeta } from "@/lib/bridal/types"
 // The Auditor role: a view-only admin account. It may look at every hire
 // (past, upcoming, cancelled) and all income & expenses, and change nothing:
 // no new bookings, edits, cancellations, entries, uploads or deletes.
-// It signs in with a username + password (AUDITOR_USERNAME /
-// AUDITOR_PASSWORD in .env.local) because it can't change anything.
+// It signs in with the username "auditor" and a password the super admin
+// sets on the Admins page (stored hashed), because it can't change anything.
 // Shared by the server (guards) and the browser (navigation). Every write is
 // refused on the server whatever the UI shows: requireAdmin() and
 // requireStaff() in lib/server/guard.ts both turn auditors away.
