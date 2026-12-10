@@ -11,6 +11,7 @@ import {
   replaceRecoveryCodes,
   resendInvite,
   resetAuthenticator,
+  setAuditorPassword,
   setRole,
   setSuspended,
   startPhoneChange,
@@ -139,6 +140,20 @@ export async function setSuspendedAction(adminId: unknown, suspended: unknown) {
   return run(async () => {
     const me = await requireSuperAdmin()
     return setSuspended(id.parse(adminId), me.id, z.boolean().parse(suspended))
+  })
+}
+
+// The view-only auditor's sign-in password (super admin only).
+const auditorPassword = z
+  .string()
+  .min(8, "Use at least 8 characters.")
+  .max(200, "That password is too long.")
+  .refine((p) => p.trim() === p, "The password can't start or end with a space.")
+
+export async function setAuditorPasswordAction(password: unknown) {
+  return run(async () => {
+    await requireSuperAdmin()
+    return setAuditorPassword(auditorPassword.parse(password))
   })
 }
 

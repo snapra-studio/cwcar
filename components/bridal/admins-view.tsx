@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation"
 import {
   CheckIcon,
   CopyIcon,
+  EyeIcon,
+  EyeOffIcon,
   KeyRoundIcon,
   MailIcon,
   MailWarningIcon,
@@ -23,6 +25,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
   approveAdminAction,
@@ -32,6 +35,7 @@ import {
   removeAdminAction,
   resendInviteAction,
   resetAuthenticatorAction,
+  setAuditorPasswordAction,
   setRoleAction,
   setSuspendedAction,
   startPhoneChangeAction,
@@ -194,8 +198,10 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
   const [busy, setBusy] = React.useState(false)
   const self = a.id === me.id
   const expired = a.inviteExpired
-  // The view-only auditor (username + password): suspend / turn back on only.
+  // The view-only auditor (username + password): suspend / turn back on and
+  // change its password only.
   const auditor = a.role === "auditor"
+  const [pwOpen, setPwOpen] = React.useState(false)
 
   async function act<T>(fn: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>, done: (data: T) => void) {
     setBusy(true)
@@ -230,8 +236,10 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
           </span>
         </div>
         <div className="text-sm text-muted-foreground">
-          {a.name && <span>{a.email} · </span>}
-          {a.status === "invited"
+          {auditor ? <span>Username: {a.email} · </span> : a.name && <span>{a.email} · </span>}
+          {auditor && !a.hasPassword
+            ? "No password set yet — set one so the auditor can sign in"
+            : a.status === "invited"
             ? expired
               ? "Send the invitation again"
               : `Link expires ${when(a.inviteExpiresAt)}`
@@ -269,6 +277,12 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
               confirmLabel="Reset and send link"
               onConfirm={() => act(() => resetAuthenticatorAction(a.id), linkDone)}
             />
+          )}
+          {auditor && (
+            <Button size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={() => setPwOpen(true)}>
+              <KeyRoundIcon data-icon="inline-start" />
+              {a.hasPassword ? "Change password" : "Set password"}
+            </Button>
           )}
           {(a.status === "active" || a.status === "suspended") && (
             <Button
@@ -331,8 +345,7 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
               }
             />
           )}
-          {/* The auditor signs in with a password from .env.local, so removing
-              it would only re-create it at the next sign-in: suspend it instead. */}
+          {/* The auditor is the one fixed view-only account: suspend it instead. */}
           {!auditor && (
             <ConfirmAction
               trigger={
@@ -348,7 +361,102 @@ function AdminRow({ a, me, onLink }: { a: AdminView; me: AdminView; onLink: (o: 
           )}
         </div>
       )}
+      {auditor && <AuditorPasswordDialog open={pwOpen} onOpenChange={setPwOpen} />}
     </li>
+  )
+}
+
+// Super admin: a new password for the view-only auditor. It works straight
+// away and the old one stops working.
+function AuditorPasswordDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const router = useRouter()
+  const [password, setPassword] = React.useState("")
+  const [confirm, setConfirm] = React.useState("")
+  const [show, setShow] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const [busy, setBusy] = React.useState(false)
+
+  const change = (o: boolean) => {
+    if (!o) {
+      setPassword("")
+      setConfirm("")
+      setShow(false)
+      setError(null)
+    }
+    onOpenChange(o)
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (password.length < 8) return setError("Use at least 8 characters.")
+    if (password !== confirm) return setError("The two passwords don't match.")
+    setBusy(true)
+    const r = await setAuditorPasswordAction(password)
+    setBusy(false)
+    if (!r.ok) return setError(r.error)
+    toast.success("Auditor password changed")
+    change(false)
+    router.refresh()
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={change}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Auditor password</DialogTitle>
+          <DialogDescription>
+            The auditor signs in with the username <strong>auditor</strong> and this password. The old password stops
+            working straight away.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="grid gap-4">
+          <Field data-invalid={!!error || undefined}>
+            <FieldLabel htmlFor="auditor-password">New password</FieldLabel>
+            <InputGroup>
+              <InputGroupInput
+                id="auditor-password"
+                type={show ? "text" : "password"}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  setError(null)
+                }}
+                autoFocus
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton size="icon-xs" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow((v) => !v)}>
+                  {show ? <EyeOffIcon /> : <EyeIcon />}
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
+            <FieldDescription>At least 8 characters.</FieldDescription>
+          </Field>
+          <Field data-invalid={!!error || undefined}>
+            <FieldLabel htmlFor="auditor-password-confirm">Type it again</FieldLabel>
+            <Input
+              id="auditor-password-confirm"
+              type={show ? "text" : "password"}
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => {
+                setConfirm(e.target.value)
+                setError(null)
+              }}
+            />
+            {error && <FieldError>{error}</FieldError>}
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="rounded-full" onClick={() => change(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" className="rounded-full" disabled={busy || !password || !confirm}>
+              {busy ? "Saving…" : "Save password"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

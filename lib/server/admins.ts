@@ -5,6 +5,7 @@ import { AUDITOR_ACCOUNT } from "@/lib/bridal/auditor"
 import { uid } from "@/lib/bridal/format"
 import { q, type Row } from "@/lib/server/db"
 import { UserError } from "@/lib/server/errors"
+import { dummyHash, hashPassword, verifyPassword } from "@/lib/server/password"
 import {
   newRecoveryCodes,
   newSecret,
@@ -49,6 +50,8 @@ export type AdminView = {
   inviteExpired: boolean
   invitedBy?: string
   recoveryLeft: number
+  // Only meaningful for the auditor: whether its sign-in password is set.
+  hasPassword: boolean
 }
 
 const INVITE_HOURS = 72
@@ -69,6 +72,7 @@ function toView(r: Row): AdminView {
     inviteExpired: r.status === "invited" && !!r.invite_expires_at && Date.parse(String(r.invite_expires_at)) < Date.now(),
     invitedBy: str(r.invited_by),
     recoveryLeft: Array.isArray(r.recovery_hashes) ? r.recovery_hashes.length : 0,
+    hasPassword: !!r.password_hash,
   }
 }
 
@@ -155,10 +159,10 @@ async function target(id: string, actorId: string) {
 }
 
 // The auditor account signs in with a shared password, so it must stay
-// view-only: it can be suspended and turned back on, nothing else (a new
-// role would give that password real powers).
+// view-only: it can be suspended, turned back on and get a new password,
+// nothing else (a new role would give that password real powers).
 function notAuditor(r: Row) {
-  if (r.role === "auditor") throw new UserError("The auditor account can only be suspended or turned back on.")
+  if (r.role === "auditor") throw new UserError("The auditor account can only be suspended, turned back on or given a new password.")
 }
 
 // Make someone a super admin, or a regular admin again. A regular admin
@@ -221,8 +225,8 @@ export async function setSuspended(id: string, actorId: string, suspended: boole
   return toView(r)
 }
 
-// The auditor can't be removed: the next sign-in would only create the
-// account again. Suspend it instead (or remove AUDITOR_PASSWORD).
+// The auditor can't be removed (it is the one fixed view-only account):
+// suspend it instead.
 export async function removeAdmin(id: string, actorId: string) {
   notAuditor(await target(id, actorId))
   await q("DELETE FROM admins WHERE id = $1", [id])
@@ -294,23 +298,56 @@ export async function verifySignIn(email: string, code: string) {
   return ok ? toView(ok) : null
 }
 
-// The view-only auditor: username + password from .env.local
-// (AUDITOR_USERNAME / AUDITOR_PASSWORD). Its account row is created on the
-// first good sign-in; after that a super admin can suspend it, which this
-// respects. Returns null for wrong details, a suspended account, or when the
-// auditor isn't configured.
+// The view-only auditor signs in with the username "auditor" (any case) and
+// the password the super admin set (password_hash, scrypt). Until one is
+// set, AUDITOR_USERNAME / AUDITOR_PASSWORD from the environment still work
+// once: that sign-in stores the password here and the environment is ignored
+// from then on. Returns null for wrong details or a suspended account.
 export async function verifyAuditor(username: string, password: string) {
-  if (!checkAuditorCredentials(username, password)) return null
+  const [row] = await q("SELECT * FROM admins WHERE role = 'auditor' AND lower(email) = $1", [AUDITOR_ACCOUNT])
+  const userOk = username.trim().toLowerCase() === AUDITOR_ACCOUNT
+  let ok: boolean
+  if (row?.password_hash) {
+    ok = (await verifyPassword(password, String(row.password_hash))) && userOk
+  } else {
+    // Same cost as a real check, so timing doesn't reveal which path ran.
+    await verifyPassword(password, await dummyHash())
+    ok = checkAuditorCredentials(username, password)
+    if (ok) {
+      await q(
+        `INSERT INTO admins (id, email, name, role, status, approved_at) VALUES ($1, $2, 'Auditor', 'auditor', 'active', now())
+         ON CONFLICT (lower(email)) DO NOTHING`,
+        [uid(), AUDITOR_ACCOUNT]
+      )
+      await q("UPDATE admins SET password_hash = $2 WHERE lower(email) = $1 AND role = 'auditor' AND password_hash IS NULL", [
+        AUDITOR_ACCOUNT,
+        await hashPassword(password),
+      ])
+    }
+  }
+  if (!ok) return null
+  const [r] = await q(
+    `UPDATE admins SET last_login_at = now() WHERE lower(email) = $1 AND role = 'auditor' AND status = 'active' RETURNING *`,
+    [AUDITOR_ACCOUNT]
+  )
+  return r ? toView(r) : null
+}
+
+// Super admin: set a new auditor password. Creates the account if it
+// somehow doesn't exist yet. The old password stops working at once.
+export async function setAuditorPassword(password: string) {
+  const hash = await hashPassword(password)
   await q(
     `INSERT INTO admins (id, email, name, role, status, approved_at) VALUES ($1, $2, 'Auditor', 'auditor', 'active', now())
      ON CONFLICT (lower(email)) DO NOTHING`,
     [uid(), AUDITOR_ACCOUNT]
   )
   const [r] = await q(
-    `UPDATE admins SET last_login_at = now() WHERE lower(email) = $1 AND role = 'auditor' AND status = 'active' RETURNING *`,
-    [AUDITOR_ACCOUNT]
+    "UPDATE admins SET password_hash = $2, updated_at = now() WHERE lower(email) = $1 AND role = 'auditor' RETURNING *",
+    [AUDITOR_ACCOUNT, hash]
   )
-  return r ? toView(r) : null
+  if (!r) throw new UserError("The auditor account couldn't be found.")
+  return toView(r)
 }
 
 // A one-time recovery code instead of the app (super admin, lost phone).

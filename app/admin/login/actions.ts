@@ -51,8 +51,8 @@ export async function adminSignIn(_prev: AdminLoginState, formData: FormData): P
 
 export type AuditorLoginState = { error?: string; username?: string } | undefined
 
-// The view-only auditor: username + password (AUDITOR_USERNAME /
-// AUDITOR_PASSWORD in .env.local). Same lock-out as the admin sign-in.
+// The view-only auditor: username + password (the super admin sets it on
+// the Admins page; see verifyAuditor). Same lock-out as the admin sign-in.
 export async function auditorSignIn(_prev: AuditorLoginState, formData: FormData): Promise<AuditorLoginState> {
   const username = String(formData.get("username") ?? "").trim().slice(0, 100)
   const password = String(formData.get("password") ?? "").slice(0, 200)
